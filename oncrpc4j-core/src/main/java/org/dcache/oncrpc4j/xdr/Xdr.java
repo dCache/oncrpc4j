@@ -559,9 +559,16 @@ public class Xdr implements XdrDecodingStream, XdrEncodingStream, AutoCloseable 
         if (_fileChunk != null) {
             try {
                 var tmp = _memoryManager.allocate(_fileChunk.remaining() + _padding);
-                _fileChunk.writeTo(Channels.asWritableChannel(tmp));
+                var channel = Channels.asWritableChannel(tmp);
+                // a single call may transfer only a part of the chunk
+                while (_fileChunk.hasRemaining()) {
+                    if (_fileChunk.writeTo(channel) <= 0) {
+                        // the record length is already encoded, thus a short chunk is not an option
+                        throw new IOException("Unexpected end of file chunk");
+                    }
+                }
                 // mind the padding
-                tmp.position(tmp.position() + _padding);
+                tmp.put(paddingZeros, 0, _padding);
                 tmp.flip();
                 _fileChunk = null;
                 _padding = 0;
