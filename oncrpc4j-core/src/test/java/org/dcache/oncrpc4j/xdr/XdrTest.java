@@ -20,6 +20,7 @@
 package org.dcache.oncrpc4j.xdr;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 
 import org.dcache.oncrpc4j.util.Bytes;
@@ -812,6 +813,11 @@ public class XdrTest {
         FileChunk fileChunk = mock(FileChunk.class);
         when(fileChunk.hasRemaining()).thenReturn(true, false);
         when(fileChunk.remaining()).thenReturn(size);
+        try {
+            when(fileChunk.writeTo(any())).thenReturn((long) size);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e); // never happens when stubbing
+        }
         return fileChunk;
     }
 
