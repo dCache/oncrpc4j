@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009 - 2022 Deutsches Elektronen-Synchroton,
+ * Copyright (c) 2009 - 2026 Deutsches Elektronen-Synchroton,
  * Member of the Helmholtz Association, (DESY), HAMBURG, GERMANY
  *
  * This library is free software; you can redistribute it and/or modify
@@ -34,9 +34,26 @@ public class RpcProtocolFilter extends BaseFilter {
 
     private final static Logger _log = LoggerFactory.getLogger(RpcProtocolFilter.class);
     private final ReplyQueue _replyQueue;
+    private final BackPressureConfig _backPressureConfig;
 
+    /**
+     * Creates a filter with default (disabled) transport configuration.
+     *
+     * @param replyQueue the reply queue
+     */
     public RpcProtocolFilter(ReplyQueue replyQueue) {
+        this(replyQueue, BackPressureConfig.DISABLED);
+    }
+
+    /**
+     * Creates a filter with the given transport configuration.
+     *
+     * @param replyQueue the reply queue
+     * @param backPressureConfig the transport backpressure configuration
+     */
+    public RpcProtocolFilter(ReplyQueue replyQueue, BackPressureConfig backPressureConfig) {
         _replyQueue = replyQueue;
+        _backPressureConfig = backPressureConfig;
     }
 
     @Override
@@ -58,7 +75,8 @@ public class RpcProtocolFilter extends BaseFilter {
          * We have to get peer address from the request context, which will contain SocketAddress where from
          * request was coming.
          */
-        RpcTransport transport = new GrizzlyRpcTransport(ctx.getConnection(), (InetSocketAddress)ctx.getAddress(), _replyQueue);
+        RpcTransport transport = new GrizzlyRpcTransport(ctx.getConnection(), (InetSocketAddress)ctx.getAddress(),
+                _replyQueue, _backPressureConfig);
 
         switch (type) {
             case RpcMessageType.CALL:

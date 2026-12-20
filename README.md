@@ -348,6 +348,51 @@ svc = new OncRpcSvcBuilder()
 svc.start();
 ```
 
+## Async write backpressure
+
+By default, **oncrpc4j** does not limit the size of Grizzly's asynchronous write queue.
+If a peer stops reading from the socket, queued writes can accumulate indefinitely,
+retaining buffers and callbacks and potentially exhausting the Java heap.
+
+Optional backpressure can be enabled to bound the queue and detect stalled connections.
+These settings apply to streaming TCP connections only (including TLS); they are
+ignored for UDP.
+
+```java
+OncRpcSvc service = new OncRpcSvcBuilder()
+    .withTCP()
+    ...
+    // Maximum async write queue size in bytes. 0 (default) disables the check.
+    .withMaxAsyncWriteQueueSize(256 * 1024)
+    // Behavior when the queue is full: FAIL or CLOSE
+    .withOnQueueFullBehavior(OnQueueFull.FAIL)
+    // Close the connection if the write queue stays full for this duration.
+    // Duration.ZERO (default) disables stall detection.
+    .withSendStallTimeout(Duration.ofSeconds(30))
+    .build();
+```
+
+- **`withMaxAsyncWriteQueueSize(int)`** — Sets a limit on the per-connection async
+  write queue size in bytes. When the queue is full, new sends are rejected according
+  to the configured behavior. Note that the check precedes the enqueue, so the queue
+  may temporarily exceed the limit by one in-flight message. Zero-copy file chunk
+  records count as a single byte each in Grizzly's queue accounting. Default: `0`
+  (disabled, preserves previous unbounded behavior).
+
+- **`withOnQueueFullBehavior(OnQueueFull)`** — Determines what happens when the queue
+  is full:
+  - `FAIL` — The send operation fails with a `SocketTimeoutException`. The connection
+    remains open. On the server side, a rejected reply means the client's request is
+    silently dropped — the client only notices when its own timeout expires.
+  - `CLOSE` — The connection is closed exceptionally, failing all pending operations.
+
+- **`withSendStallTimeout(Duration)`** — Monitors whether the connection's write queue
+  stays full continuously. If the queue remains full (no write progress) for the
+  specified duration, the connection is closed exceptionally. Default: `Duration.ZERO`
+  (disabled).
+
+All settings are opt-in; the defaults preserve the previous behavior.
+
 ## How to contribute
 
 **oncrpc4j** uses the linux kernel model of using git not only a source

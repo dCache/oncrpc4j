@@ -19,8 +19,23 @@
  */
 package org.dcache.oncrpc4j.rpc;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.channels.CompletionHandler;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.dcache.oncrpc4j.xdr.Xdr;
+import org.dcache.oncrpc4j.xdr.XdrVoid;
 import org.junit.Test;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class RpcCallTest {
 
@@ -55,4 +70,65 @@ public class RpcCallTest {
         _call.accept();
     }
 
+    /**
+     * Holds the mocked transport, reply queue, callback and captured write handler
+     * for the exactly-once notification tests.
+     */
+    private static class CallTestFixture {
+        final ReplyQueue replyQueue = new ReplyQueue();
+        final RpcTransport transport = mock(RpcTransport.class);
+        final InetSocketAddress address = new InetSocketAddress("localhost", 2049);
+        final CompletionHandler<RpcReply, RpcTransport> callback = mock(CompletionHandler.class);
+        final AtomicReference<CompletionHandler<Integer, InetSocketAddress>> writeHandler =
+                new AtomicReference<>();
+
+        CallTestFixture() {
+            when(transport.getReplyQueue()).thenReturn(replyQueue);
+            when(transport.getLocalSocketAddress()).thenReturn(address);
+            when(transport.getRemoteSocketAddress()).thenReturn(address);
+            doAnswer(invocation -> {
+                writeHandler.set(invocation.getArgument(2));
+                return null;
+            }).when(transport).send(any(Xdr.class), eq(address), any(CompletionHandler.class));
+        }
+
+        RpcCall newCall() {
+            return new RpcCall(1, 1, new RpcAuthTypeNone(), transport);
+        }
+
+        void shutdown() {
+            replyQueue.shutdown();
+        }
+    }
+
+    @Test
+    public void call_timeoutBeforeWriteFailure_notifiesCallbackOnce() throws IOException {
+        CallTestFixture f = new CallTestFixture();
+        f.newCall().call(1, XdrVoid.XDR_VOID, f.callback, 100, TimeUnit.MILLISECONDS);
+
+        // Wait for the reply timeout to fire
+        verify(f.callback, timeout(1000)).failed(any(), any());
+
+        // Now simulate the write failing after the timeout already fired
+        f.writeHandler.get().failed(new IOException("write failed"), f.address);
+
+        // Callback should still have been invoked exactly once
+        verify(f.callback, times(1)).failed(any(), any());
+
+        f.shutdown();
+    }
+
+    @Test
+    public void call_writeFailureBeforeTimeout_notifiesCallbackOnce() throws IOException {
+        CallTestFixture f = new CallTestFixture();
+        f.newCall().call(1, XdrVoid.XDR_VOID, f.callback, 10, TimeUnit.SECONDS);
+
+        // Simulate write failing before the timeout
+        f.writeHandler.get().failed(new IOException("write failed"), f.address);
+
+        // Callback should be invoked exactly once
+        verify(f.callback, times(1)).failed(any(), any());
+
+        f.shutdown();
+    }
 }

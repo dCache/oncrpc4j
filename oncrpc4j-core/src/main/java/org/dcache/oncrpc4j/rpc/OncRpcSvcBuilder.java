@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009 - 2025 Deutsches Elektronen-Synchroton,
+ * Copyright (c) 2009 - 2026 Deutsches Elektronen-Synchroton,
  * Member of the Helmholtz Association, (DESY), HAMBURG, GERMANY
  *
  * This library is free software; you can redistribute it and/or modify
@@ -24,12 +24,14 @@ import com.google.common.util.concurrent.MoreExecutors;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import org.dcache.oncrpc4j.rpc.gss.GssSessionManager;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -88,6 +90,9 @@ public class OncRpcSvcBuilder {
     private SSLParameters _sslParams;
     private MemoryAllocator _allocator = MemoryAllocator.DEFAULT;
     private boolean _tcpNoDelay = TCPNIOTransport.DEFAULT_TCP_NO_DELAY;
+    private int _maxAsyncWriteQueueSize = 0;
+    private OnQueueFull _onQueueFullBehavior = OnQueueFull.FAIL;
+    private Duration _sendStallTimeout = Duration.ZERO;
 
     private Consumer<RpcCall> _callInterceptor = c -> {};
 
@@ -235,6 +240,64 @@ public class OncRpcSvcBuilder {
         return this;
     }
 
+    /**
+     * Set the maximum size of the asynchronous write queue in bytes.
+     * When the queue is full, the behavior is determined by {@link #withOnQueueFullBehavior(OnQueueFull)}.
+     * A value of 0 (the default) disables the check, preserving the previous unbounded behavior.
+     *
+     * @param maxAsyncWriteQueueSize maximum queue size in bytes, or 0 to disable
+     * @return this builder
+     */
+    public OncRpcSvcBuilder withMaxAsyncWriteQueueSize(int maxAsyncWriteQueueSize) {
+        checkArgument(maxAsyncWriteQueueSize >= 0, "maxAsyncWriteQueueSize must be non-negative");
+        _maxAsyncWriteQueueSize = maxAsyncWriteQueueSize;
+        return this;
+    }
+
+    /**
+     * Set the behavior when the asynchronous write queue is full.
+     * Only relevant when {@link #withMaxAsyncWriteQueueSize(int)} is set to a positive value.
+     *
+     * @param behavior the behavior to apply when the queue is full
+     * @return this builder
+     * @throws IllegalArgumentException if behavior is null
+     */
+    public OncRpcSvcBuilder withOnQueueFullBehavior(OnQueueFull behavior) {
+        checkArgument(behavior != null, "onQueueFullBehavior must not be null");
+        _onQueueFullBehavior = behavior;
+        return this;
+    }
+
+    /**
+     * Set the send-stall timeout. If the connection's write queue stays full
+     * continuously for this duration, the connection is closed exceptionally.
+     * {@link Duration#ZERO} (the default) disables stall detection.
+     *
+     * @param timeout the stall timeout duration
+     * @return this builder
+     * @throws IllegalArgumentException if timeout is null or negative
+     */
+    public OncRpcSvcBuilder withSendStallTimeout(Duration timeout) {
+        checkArgument(timeout != null, "sendStallTimeout must not be null");
+        checkArgument(!timeout.isNegative(), "sendStallTimeout must not be negative");
+        _sendStallTimeout = timeout;
+        return this;
+    }
+
+    /**
+     * Set the send-stall timeout. Convenience method equivalent to
+     * {@code withSendStallTimeout(Duration.of(timeout, units.toChronoUnit()))}.
+     *
+     * @param timeout the stall timeout value
+     * @param units the time unit
+     * @return this builder
+     */
+    public OncRpcSvcBuilder withSendStallTimeout(long timeout, TimeUnit units) {
+        checkArgument(timeout >= 0, "sendStallTimeout must be non-negative");
+        checkArgument(units != null, "sendStallTimeout units must not be null");
+        return withSendStallTimeout(Duration.of(timeout, units.toChronoUnit()));
+    }
+
     public OncRpcSvcBuilder withSSLContext(SSLContext sslContext) {
         _sslContext = sslContext;
         return this;
@@ -306,6 +369,18 @@ public class OncRpcSvcBuilder {
 
     public boolean getTcpNoDelay() {
         return _tcpNoDelay;
+    }
+
+    /**
+     * Returns the transport configuration built from the values set via
+     * {@link #withMaxAsyncWriteQueueSize(int)},
+     * {@link #withOnQueueFullBehavior(OnQueueFull)} and
+     * {@link #withSendStallTimeout(Duration)}.
+     *
+     * @return the transport configuration
+     */
+    public BackPressureConfig getBackPressureConfig() {
+        return new BackPressureConfig(_maxAsyncWriteQueueSize, _onQueueFullBehavior, _sendStallTimeout);
     }
 
     public GssSessionManager getGssSessionManager() {

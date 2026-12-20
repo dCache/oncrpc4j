@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009 - 2025 Deutsches Elektronen-Synchroton,
+ * Copyright (c) 2009 - 2026 Deutsches Elektronen-Synchroton,
  * Member of the Helmholtz Association, (DESY), HAMBURG, GERMANY
  *
  * This library is free software; you can redistribute it and/or modify
@@ -139,6 +139,11 @@ public class OncRpcSvc {
     private final Consumer<RpcCall> _callInterceptor;
 
     /**
+     * Transport-level backpressure configuration.
+     */
+    private final BackPressureConfig _backPressureConfig;
+
+    /**
      * Create new RPC service with defined configuration.
      * @param builder to build this service
      */
@@ -209,6 +214,7 @@ public class OncRpcSvc {
         _startTLS = builder.isStartTLS();
         _sslParams = builder.getSSLParameters();
         _callInterceptor = builder.getCallInterceptor();
+        _backPressureConfig = builder.getBackPressureConfig();
     }
 
     /**
@@ -363,7 +369,7 @@ public class OncRpcSvc {
             }
 
             filterChain.add(rpcMessageReceiverFor(t));
-            filterChain.add(new RpcProtocolFilter(_replyQueue));
+            filterChain.add(new RpcProtocolFilter(_replyQueue, _backPressureConfig));
             // use GSS if configures
             if (_gssSessionManager != null) {
                 filterChain.add(new GssProtocolFilter(_gssSessionManager));
@@ -457,7 +463,7 @@ public class OncRpcSvc {
         try {
             //noinspection unchecked
             Connection<InetSocketAddress> connection = connectFuture.get(timeout, timeUnit);
-            return new GrizzlyRpcTransport(connection, _replyQueue);
+            return new GrizzlyRpcTransport(connection, _replyQueue, _backPressureConfig);
         } catch (ExecutionException e) {
             Throwable t = getRootCause(e);
             propagateIfPossible(t, IOException.class);
