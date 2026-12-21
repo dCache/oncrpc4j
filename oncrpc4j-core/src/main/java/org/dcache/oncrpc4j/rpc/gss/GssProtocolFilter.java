@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009 - 2022 Deutsches Elektronen-Synchroton,
+ * Copyright (c) 2009 - 2026 Deutsches Elektronen-Synchroton,
  * Member of the Helmholtz Association, (DESY), HAMBURG, GERMANY
  *
  * This library is free software; you can redistribute it and/or modify
@@ -107,7 +107,7 @@ public class GssProtocolFilter extends BaseFilter {
                     res.setHandle(authGss.getHandle());
                     res.setGssMajor(gssContext.isEstablished() ? COMPLETE : CONTINUE_NEEDED);
                     res.setGssMinor(0);
-                    res.setToken(outToken);
+                    res.setToken(outToken == null ? new byte[0] : outToken);
                     if (gssContext.isEstablished()) {
                         // FIXME: hard coded number
                         _sequence = 128;
