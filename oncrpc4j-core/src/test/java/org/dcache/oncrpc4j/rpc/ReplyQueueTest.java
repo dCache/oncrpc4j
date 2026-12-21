@@ -12,6 +12,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 public class ReplyQueueTest {
@@ -40,14 +41,13 @@ public class ReplyQueueTest {
     }
 
     @Test
-    public void testInvokeHandlerOnTimeout() throws EOFException, InterruptedException {
+    public void testInvokeHandlerOnTimeout() throws EOFException {
 
         replyQueue.registerKey(1, addr, handler, 1, TimeUnit.NANOSECONDS);
 
-        TimeUnit.SECONDS.sleep(1);
+        verify(handler, timeout(5000)).failed(any(), any());
         assertTrue(replyQueue.getPendingRequests().isEmpty());
         assertTrue(replyQueue.getTimeoutQueue().isEmpty());
-        verify(handler).failed(any(), any());
     }
 
     @Test
