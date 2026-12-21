@@ -149,12 +149,17 @@ public class GrizzlyRpcTransport implements RpcTransport {
         Buffer header = (Buffer) parts[0];
         FileChunk chunk = (FileChunk) parts[1];
         int padding = parts.length > 2 ? parts[2].remaining() : 0;
+        if (parts.length > 2) {
+            // padding bytes are zeros, the buffer from asBufferWritableMessages is not needed anymore
+            parts[2].release();
+        }
 
         int len = (header.remaining() + chunk.remaining() + padding) | RpcMessageParserTCP.RPC_LAST_FRAG;
         ByteBuffer head = ByteBuffer.allocate(Integer.BYTES + header.remaining());
         head.putInt(len);
         head.put(header.toByteBuffer());
         head.flip();
+        header.release();
 
         // padding bytes must be zeros
         return new ZeroCopyMessage(head, chunk, ByteBuffer.allocate(padding));
