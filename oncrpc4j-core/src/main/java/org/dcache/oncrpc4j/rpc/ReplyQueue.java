@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009 - 2019 Deutsches Elektronen-Synchroton,
+ * Copyright (c) 2009 - 2026 Deutsches Elektronen-Synchroton,
  * Member of the Helmholtz Association, (DESY), HAMBURG, GERMANY
  *
  * This library is free software; you can redistribute it and/or modify
@@ -80,16 +80,17 @@ public class ReplyQueue {
      * @throws EOFException if disconnected
      */
     public void registerKey(int xid, SocketAddress addr, CompletionHandler<RpcReply, RpcTransport> callback, final long timeout, final TimeUnit timeoutUnits) throws EOFException {
-        ScheduledFuture<?> scheduledTimeout = null;
+        PendingRequest pending = new PendingRequest(addr, callback, null);
+        _queue.put(xid, pending);
         if (timeout > 0 && timeoutUnits != null) {
-            scheduledTimeout = executorService.schedule(() -> {
+            ScheduledFuture<?> scheduledTimeout = executorService.schedule(() -> {
                 CompletionHandler<RpcReply, RpcTransport> handler = get(xid);
                 if (handler != null) { //means we're 1st, no response yet
                     handler.failed(new TimeoutException("did not get a response within " + timeout + " " + timeoutUnits), null);
                 }
             }, timeout, timeoutUnits);
+            pending.setTimeout(scheduledTimeout);
         }
-        _queue.put(xid, new PendingRequest(addr, callback, scheduledTimeout));
     }
 
     public void handleDisconnect(SocketAddress addr) {
@@ -130,8 +131,9 @@ public class ReplyQueue {
 
     public static class PendingRequest {
         private final CompletionHandler<RpcReply, RpcTransport> handler;
-        private final ScheduledFuture<?> scheduledTimeout;
+        private ScheduledFuture<?> scheduledTimeout;
         private final SocketAddress addr;
+        private boolean timeoutCancelled;
 
         public PendingRequest(SocketAddress addr, CompletionHandler<RpcReply, RpcTransport> handler, ScheduledFuture<?> scheduledTimeout) {
             this.handler = handler;
@@ -139,7 +141,16 @@ public class ReplyQueue {
             this.addr = addr;
         }
 
-        void cancelTimeout() {
+        synchronized void setTimeout(ScheduledFuture<?> scheduledTimeout) {
+            if (timeoutCancelled) {
+                scheduledTimeout.cancel(false);
+            } else {
+                this.scheduledTimeout = scheduledTimeout;
+            }
+        }
+
+        synchronized void cancelTimeout() {
+            timeoutCancelled = true;
             if (scheduledTimeout != null) {
                 scheduledTimeout.cancel(false);
             }
