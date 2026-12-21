@@ -21,7 +21,11 @@ package org.dcache.oncrpc4j.grizzly;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -37,11 +41,13 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.dcache.oncrpc4j.xdr.Xdr;
+import org.glassfish.grizzly.Buffer;
 import org.glassfish.grizzly.Connection;
 import org.glassfish.grizzly.FileChunk;
 import org.glassfish.grizzly.asyncqueue.TaskQueue;
 import org.glassfish.grizzly.filterchain.FilterChainBuilder;
 import org.glassfish.grizzly.filterchain.TransportFilter;
+import org.glassfish.grizzly.memory.MemoryManager;
 import org.glassfish.grizzly.nio.NIOConnection;
 import org.glassfish.grizzly.nio.transport.TCPNIOTransport;
 import org.glassfish.grizzly.nio.transport.TCPNIOTransportBuilder;
@@ -211,6 +217,31 @@ public class GrizzlyRpcTransportTest {
         assertEquals("written size", 4 + 4 + size + 3, written);
         assertEquals(4 + size + 3, readRecord(new DataInputStream(peer.getInputStream())).length);
         assertWriteQueueEmpty();
+    }
+
+    @Test
+    public void shouldReleaseHeaderAndPaddingBuffersAfterZeroCopyReply() throws Exception {
+        byte[] data = new byte[1001]; // padding of 3 bytes
+        Arrays.fill(data, (byte) 'd');
+
+        Buffer header = GrizzlyMemoryManager.allocate(128);
+        header.allowBufferDispose(true);
+        assertNotNull("header buffer is disposable", header.array());
+
+        int padding = (4 - (data.length & 3)) & 3;
+        Buffer pad = GrizzlyMemoryManager.allocate(padding);
+        pad.allowBufferDispose(true);
+        MemoryManager memoryManager = mock(MemoryManager.class);
+        when(memoryManager.allocate(padding)).thenReturn(pad);
+
+        Xdr xdr = new Xdr(header, memoryManager);
+        xdr.beginEncoding();
+        xdr.xdrEncodeFileChunk(new StepChunk(data, 100));
+        xdr.endEncoding();
+        send(xdr).get(10, TimeUnit.SECONDS);
+
+        assertNull("header buffer must be released", header.array());
+        assertNull("padding buffer must be released", pad.array());
     }
 
     /**
